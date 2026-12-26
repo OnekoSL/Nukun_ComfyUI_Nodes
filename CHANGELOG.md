@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.8.2
+
+- Fixed Qwen3-VL and Krea 2 prompt sculpting with leading newlines, multiple user turns and incomplete chat templates. Both the native ComfyUI and Transformers Qwen2 tokenizers are supported.
+
 ## v0.8.1
 
 - Use ComfyUI audio resampling when available and load PyWavelets only for SPEED DWT. Missing TorchAudio or PyWavelets no longer blocks node registration.
