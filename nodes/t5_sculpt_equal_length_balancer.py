@@ -8,10 +8,48 @@ from .t5_equal_length_balancer import SUPPORTED_TEXT_STREAM_KEYS
 
 SCULPT_METHODS = ("forward", "backward", "maximum_absolute", "add_minimum_absolute")
 NORMALIZATION_MODES = ("none", "mean", "mean * attention")
-QWEN3VL_IM_START = 151644
-QWEN3VL_IM_END = 151645
-QWEN3VL_USER = 872
-QWEN3VL_NEWLINE = 198
+
+
+def _chat_user_ranges(batch, tokenizer):
+    """Return only complete user turns; malformed chats are left untouched."""
+    token_ids = [
+        int(entry[0]) if entry and isinstance(entry[0], numbers.Integral) else None
+        for entry in batch
+    ]
+    start = tokenizer.encode("<|im_start|>", add_special_tokens=False)
+    end = tokenizer.encode("<|im_end|>", add_special_tokens=False)
+    if len(start) != 1 or len(end) != 1:
+        return []
+
+    def content_start(index, role):
+        header = tokenizer.encode("<|im_start|>" + role, add_special_tokens=False)
+        separator_index = index + len(header)
+        if token_ids[index:separator_index] != header or separator_index >= len(token_ids):
+            return None
+        separator_id = token_ids[separator_index]
+        if separator_id is None:
+            return None
+        separator = tokenizer.decode([separator_id])
+        # Newline runs can be merged by BPE. Keep the whole separator untouched.
+        if not separator.startswith("\n") or separator.strip():
+            return None
+        return separator_index + 1
+
+    starts = [index for index, token_id in enumerate(token_ids) if token_id == start[0]]
+    ranges = []
+    for turn, index in enumerate(starts):
+        next_start = starts[turn + 1] if turn + 1 < len(starts) else len(token_ids)
+        try:
+            turn_end = token_ids.index(end[0], index + 1, next_start)
+        except ValueError:
+            # Native templates deliberately end with an open assistant/think turn.
+            if turn == len(starts) - 1 and content_start(index, "assistant") is not None:
+                break
+            return []
+        user_start = content_start(index, "user")
+        if user_start is not None and user_start <= turn_end:
+            ranges.append((user_start, turn_end))
+    return ranges
 
 
 class NukunT5SculptEqualLengthBalancer:
@@ -156,31 +194,29 @@ class NukunT5SculptEqualLengthBalancer:
         session = EmbeddingSculptSession(all_weights, [token_id], top_k)
         return session.sculpt(token_id, method, intensity)
 
-    def _qwen3vl_user_content_range(self, batch):
-        token_ids = [
-            int(entry[0]) if len(entry) >= 1 and isinstance(entry[0], numbers.Integral) else None
-            for entry in batch
-        ]
-        marker = (QWEN3VL_IM_START, QWEN3VL_USER, QWEN3VL_NEWLINE)
-        for index in range(len(token_ids) - len(marker) + 1):
-            if tuple(token_ids[index : index + len(marker)]) != marker:
-                continue
-            content_start = index + len(marker)
-            try:
-                content_end = token_ids.index(QWEN3VL_IM_END, content_start)
-            except ValueError:
-                return None
-            return content_start, content_end
-        return None
+    def _eligible_entries(self, tokens, stream_key, special_ids, clip=None):
+        chat_stream = stream_key.startswith("qwen3vl_")
+        tokenizer = None
+        if chat_stream:
+            stream_tokenizer = getattr(getattr(clip, "tokenizer", None), stream_key, None)
+            tokenizer = getattr(stream_tokenizer, "tokenizer", None)
+            if not callable(getattr(tokenizer, "encode", None)) or not callable(getattr(tokenizer, "decode", None)):
+                return []
+            # Some structural tokens (including <think>) are added but not special.
+            # ComfyUI's native Qwen2Tokenizer exposes IDs as decoder keys.
+            added_ids = getattr(tokenizer, "added_tokens_decoder", None)
+            if added_ids is None:
+                get_vocab = getattr(tokenizer, "get_added_vocab", None)
+                if not callable(get_vocab):
+                    return []
+                added_ids = get_vocab().values()
+            special_ids = set(special_ids).union(added_ids, getattr(tokenizer, "all_special_ids", ()))
 
-    def _eligible_entries(self, tokens, stream_key, special_ids):
         coords = []
         for batch_index, batch in enumerate(tokens[stream_key]):
-            content_range = None
-            if stream_key.startswith("qwen3vl_"):
-                content_range = self._qwen3vl_user_content_range(batch)
+            ranges = _chat_user_ranges(batch, tokenizer) if chat_stream else None
             for token_index, token_weight in enumerate(batch):
-                if content_range is not None and not content_range[0] <= token_index < content_range[1]:
+                if ranges is not None and not any(start <= token_index < end for start, end in ranges):
                     continue
                 if len(token_weight) < 2:
                     continue
@@ -299,8 +335,8 @@ class NukunT5SculptEqualLengthBalancer:
         negative_tokens = encoder.tokenize(negative)
 
         special_ids = self._special_token_ids(submodel)
-        positive_coords = self._eligible_entries(positive_tokens, stream_key, special_ids)
-        negative_coords = self._eligible_entries(negative_tokens, stream_key, special_ids)
+        positive_coords = self._eligible_entries(positive_tokens, stream_key, special_ids, clip=encoder)
+        negative_coords = self._eligible_entries(negative_tokens, stream_key, special_ids, clip=encoder)
         search_ids = []
         if float(positive_intensity) > 0:
             search_ids.extend(token_id for _batch, _index, token_id in positive_coords)

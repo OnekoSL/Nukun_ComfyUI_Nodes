@@ -261,6 +261,8 @@ It also outputs raw token counts, the effective target, and a short text report 
 
 ## T5 Sculpt Equal-Length Prompt Balancer
 
+For Qwen3-VL and Krea 2, the balancer reads the active tokenizer's chat markers. It processes the text of each complete user turn, including prompts with leading blank lines. System and assistant turns, padding and control tokens stay unchanged. If the chat structure cannot be identified safely, the balancer skips sculpting for that batch.
+
 This experimental node keeps the equal-length T5 prompt encoding behavior, then optionally replaces eligible token IDs with sculpted T5/Qwen embedding vectors before scheduled encoding.
 It skips special, padded, and Qwen3-VL chat-template tokens, shares repeated token IDs across positive and negative prompts, and performs the exact `top_k` nearest-vector search in bounded chunks instead of cloning the complete embedding table to VRAM. The accelerator is used automatically; an accelerator OOM clears only temporary cache data and transparently retries the search on CPU. The report states the search device, fallback state, chunk size, query batches, and unique-token count.
 The defaults are mildly active for the positive prompt and normalization-only for the negative prompt, so compare against `T5 Equal-Length Prompt Balancer (Nukun)` before increasing intensity.
