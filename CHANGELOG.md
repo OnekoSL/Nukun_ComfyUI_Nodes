@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v0.8.1
+
+- Use ComfyUI audio resampling when available and load PyWavelets only for SPEED DWT. Missing TorchAudio or PyWavelets no longer blocks node registration.
+
 ## v0.8.0
 
 - Enabled actual reasoning for Ollama models advertised with the `thinking` capability and for Reka Flash's inline `<reasoning>` format by removing the conflicting JSON grammar only on those paths, stripping reasoning before validation, and reserving a larger output-token budget. Reka Flash also receives its recommended `top_k = 1024`.

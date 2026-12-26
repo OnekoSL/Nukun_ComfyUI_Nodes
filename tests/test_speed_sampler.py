@@ -1,5 +1,6 @@
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
@@ -55,6 +56,17 @@ class SpeedSamplerParsingTests(unittest.TestCase):
 
 
 class SpeedSamplerRegistrationTests(unittest.TestCase):
+    def test_only_dwt_requires_pywavelets(self):
+        with patch.dict(sys.modules, {"pywt": None}):
+            for transform in ("dct", "fft", "dwt"):
+                args = ("euler", transform, "delta_optimal", "flux", "0.5,1.0",
+                        0.01, "0.85", 203.615097, 1.915461, 0)
+                if transform == "dwt":
+                    with self.assertRaisesRegex(RuntimeError, "PyWavelets"):
+                        NukunSpeedSampler.execute(*args)
+                else:
+                    NukunSpeedSampler.execute(*args)
+
     def test_speed_sampler_is_registered(self):
         self.assertIs(NODE_CLASS_MAPPINGS["NukunSpeedSampler"], NukunSpeedSampler)
         self.assertEqual(
