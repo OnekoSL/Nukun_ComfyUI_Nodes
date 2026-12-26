@@ -11,7 +11,16 @@ cd ComfyUI/custom_nodes
 git clone https://github.com/OnekoSL/Nukun_ComfyUI_Nodes.git
 ```
 
-Restart ComfyUI after installation.
+Install the requirements with ComfyUI's Python interpreter, then restart ComfyUI.
+For Windows Portable, run this from the portable root directory in PowerShell.
+
+```powershell
+.\python_embeded\python.exe -m pip install -r .\ComfyUI\custom_nodes\Nukun_ComfyUI_Nodes\requirements.txt
+```
+
+Only the SPEED sampler's `dwt` mode needs PyWavelets (`pywt`). If it is unavailable,
+the other nodes and the `dct` and `fft` modes still load. The audio mixer uses
+ComfyUI's built-in resampling when available.
 
 `requirements.txt` lists the small runtime packages imported directly by these nodes. PyTorch is intentionally not listed because ComfyUI manages the correct `torch` build for your hardware.
 

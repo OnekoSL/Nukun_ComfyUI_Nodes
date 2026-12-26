@@ -14,7 +14,6 @@ import math
 from typing import List, Sequence, Tuple
 
 import numpy as np
-import pywt
 import torch
 from scipy.fft import dctn, idctn
 
@@ -118,7 +117,19 @@ def dct_expand_np(
     return output
 
 
+def _require_wavelets():
+    try:
+        import pywt
+    except (ImportError, OSError) as exc:
+        raise RuntimeError(
+            "Nukun SPEED DWT requires PyWavelets. Install it in ComfyUI's Python "
+            "environment or select dct or fft."
+        ) from exc
+    return pywt
+
+
 def dwt_expand_np(source: np.ndarray, timestep: float, seed: int) -> np.ndarray:
+    pywt = _require_wavelets()
     source_h, source_w = source.shape[-2], source.shape[-1]
     rng = np.random.default_rng(seed)
     output = np.empty(source.shape[:-2] + (source_h * 2, source_w * 2), dtype=np.float32)
@@ -476,6 +487,7 @@ class NukunSpeedSampler(io.ComfyNode):
         parsed_sigmas = parse_manual_sigmas(manual_sigmas) if mode == "manual" else []
         if transform == "dwt":
             validate_dwt_scales(parsed_scales)
+            _require_wavelets()
 
         preset = PRESETS.get(model_preset)
         if preset is None:
